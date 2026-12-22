@@ -1,0 +1,24 @@
+# Build outputs
+dist/
+*.exe
+*.obj
+*.pdb
+*.ilk
+
+# Local/editor files
+.vs/
+.vscode/
+__pycache__/
+*.pyc
+tests/fx/
+*.seams
+
+# Test fixtures are generated, never committed.
+tests/fx/
+*.seams
+
+# ...but production meshes in tests/assets/ ARE meant to be committed, so the
+# CI gate actually runs. The blanket *.obj above would otherwise swallow them
+# and the gate would silently pass on nothing. Delete this negation only if the
+# repository is public and the geometry is proprietary.
+!tests/assets/*.obj

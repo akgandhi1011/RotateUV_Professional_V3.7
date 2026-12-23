@@ -94,7 +94,7 @@ def main():
     worker=args.worker.resolve()
     if not worker.is_file():parser.error(f'worker not found: {worker}')
     ver=subprocess.run([str(worker),'--version'],capture_output=True,text=True,timeout=10)
-    if ver.returncode or ver.stdout.strip()!='RotateUV_AutoSeam 3.8.3-stage3.1':
+    if ver.returncode or ver.stdout.strip()!='RotateUV_AutoSeam 3.8.4-stage3.2-baseline':
         raise AssertionError(f'Wrong Stage 3 version: {ver.stdout.strip()}')
     baseline=args.baseline_worker.resolve() if args.baseline_worker else None
 

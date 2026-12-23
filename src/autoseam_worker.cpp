@@ -19,13 +19,22 @@
 
 namespace fs = std::filesystem;
 
-#define RUV_AUTOSEAM_VERSION "3.8.3-stage3.1"
+#ifdef RUV_STAGE32_EXPERIMENTAL_DEFAULT
+#define RUV_AUTOSEAM_VERSION "3.8.4-stage3.2-candidate"
+#else
+#define RUV_AUTOSEAM_VERSION "3.8.4-stage3.2-baseline"
+#endif
 // Build switch: repair every path, or only the unrecognized fallback.
 #ifndef RUV_DISK_REPAIR_ALL
 #define RUV_DISK_REPAIR_ALL 1
 #endif
 static bool g_verbose=false;
 static bool g_roundedBoxSeams=true; // --no-rounded-box-seams restores Stage-2 routing for A/B comparisons
+#ifdef RUV_STAGE32_EXPERIMENTAL_DEFAULT
+static bool g_stage32FeatureNet=true;
+#else
+static bool g_stage32FeatureNet=false;
+#endif
 static bool g_curvatureRelief=true; // --no-curvature-relief reproduces V3.7 seam planning
 // Edges deliberately added as structural openings (slits, region connectors).
 // pruneTinyBranches must never remove these: eating a slit turns a closed shell
@@ -1573,6 +1582,7 @@ static int relieveInteriorCurvature(const ObjMesh&m,const MeshTopo&t,
 }
 
 #include "rounded_box_seams.h"
+#include "rounded_box_feature_net.h"
 
 static std::set<EdgeKey> planFeatureAware(const ObjMesh&m,const MeshTopo&t,const std::vector<int>&comp,const Profile&p){
     std::set<EdgeKey> structured;
@@ -1590,7 +1600,11 @@ static std::set<EdgeKey> planFeatureAware(const ObjMesh&m,const MeshTopo&t,const
     // Stage 3: only a strongly recognized six-core rounded box may take the
     // segment-independent region path; all other primitives remain on the
     // verified legacy routing.
-    if(g_roundedBoxSeams && (matched=ruvTryRoundedBoxSeams(m,t,comp,structured))) path="rounded-box-region-net";
+    if(g_roundedBoxSeams && (matched=ruvTryRoundedBoxSeams(m,t,comp,structured))) {
+        path="rounded-box-region-net";
+        if(g_stage32FeatureNet && ruvTryFourPanelFeatureNet(m,t,comp,structured))
+            path="rounded-box-feature-net-stage32";
+    }
     // No sharpFrac gate here: tryAxialStandardAssist already validates that it found
     // genuinely round, co-axial, well-separated stations. The old gate (sharpFrac>0.10)
     // rejected ordinary cylinders, whose cap creases are a small share of total edge
@@ -1611,7 +1625,7 @@ static std::set<EdgeKey> planFeatureAware(const ObjMesh&m,const MeshTopo&t,const
     std::unordered_set<int> cf(comp.begin(),comp.end());
     if(matched){
         if(RUV_DISK_REPAIR_ALL) enforceDiskRegions(m,t,cf,structured);
-        if(path!="rounded-box-region-net") relieveInteriorCurvature(m,t,cf,structured);
+        if(path!="rounded-box-region-net" && path!="rounded-box-feature-net-stage32") relieveInteriorCurvature(m,t,cf,structured);
         for(auto it=structured.begin();it!=structured.end();){auto ei=t.edges.find(*it);if(ei!=t.edges.end()&&ei->second.openBoundary)it=structured.erase(it);else ++it;}
         g_protectedEdges=nullptr;
         return structured;
@@ -1638,6 +1652,8 @@ int main(int argc,char**argv){
         if(a=="--diagnose-surfaces"){ diagnoseSurfaces=true; continue; }
         if(a=="--no-curvature-relief"){ g_curvatureRelief=false; continue; }
         if(a=="--no-rounded-box-seams"){ g_roundedBoxSeams=false; continue; }
+        if(a=="--stage32-feature-net"){g_stage32FeatureNet=true; continue;}
+        if(a=="--stage32-baseline"){g_stage32FeatureNet=false; continue;}
         if(a=="--verbose"){
             g_verbose=true;
             continue;
@@ -1646,7 +1662,7 @@ int main(int argc,char**argv){
     }
     if(positional.size()!=2){
         std::cerr<<"RotateUV Auto Seam V"<<RUV_AUTOSEAM_VERSION<<" - Professional Minimal Seams\n"
-                   "Usage: RotateUV_AutoSeam.exe input.obj output.seams [--verbose] [--no-curvature-relief] [--no-rounded-box-seams] [--diagnose-surfaces]\n";
+                   "Usage: RotateUV_AutoSeam.exe input.obj output.seams [--verbose] [--no-curvature-relief] [--no-rounded-box-seams] [--diagnose-surfaces] [--stage32-feature-net] [--stage32-baseline]\n";
         return 2;
     }
 

@@ -1,3 +1,11 @@
+# Stage 3.2 experimental A/B (23 Dec 2026)
+
+- **No change to the baseline six-chart routing.** New experimental feature-region graph option groups all twelve fillet boundaries and joins two disjoint panel pairs (4 UV regions), subject to strict topology / seam continuity validation.
+- Two Windows workers are built for direct A/B; C++ `RUVSEAM 1` protocol and MAXScript entry points unchanged.
+- New 80-case A/B regression and optional local private-OBJ test; no user OBJ geometry distributed.
+- Real user OBJ A/B: approximately 23% reduction in physical seam length, but higher offline LSCM max stretch; candidate is NOT yet artist approved.
+- See STAGE32_README.md for exact files, limitations and rollback.
+
 ## Stage 3 development build: 3.8.2-stage3 (2026-12-23)
 
 - **Actual seam-planning change:** Stage 2's recognized six-core rounded boxes now route to `ruvTryRoundedBoxSeams` in new `src/rounded_box_seams.h`, before the old axial/hard-surface/sphere planners. A candidate cuts along the six signed primary-normal region boundaries; topology gates require six connected disk charts. Other geometry retains old routing.

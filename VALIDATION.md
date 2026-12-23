@@ -1,3 +1,7 @@
+# Stage 3.2 experimental A/B validation — NOT production approved
+
+Local GCC C++17 build of baseline and candidate completed. Existing 10 primitive and 80 segment Stage 3 tests passed unchanged on the baseline. 80 candidate segment/pose/triangulation tests passed (4 disk charts, no dangling cuts, deterministic output). Local-only offline tests on six user OBJ exports passed (no flips/non-disk charts). **Important quality trade-off:** candidate reduces total physical seam length ~23% while increasing offline LSCM max stretch. Native Autodesk Unfold3D and MAXScript seam preview have NOT been tested. See STAGE32_README.md.
+
 # Stage 3 validation — 3.8.2-stage3 (2026-12-23)
 
 **Platform actually tested:** Linux, GCC 14.2, Python NumPy 2.3.5 / SciPy 1.17.0. **Not tested:** Windows MSVC build (workflow provided, must be run on GitHub), native MaxScript launch, actual Autodesk 3ds Max Unfold3D UV output.

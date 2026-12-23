@@ -1,3 +1,5 @@
+> **Stage 3.2 A/B is experimental.** The current production default remains the verified Stage 3.1 six-chart route. See [STAGE32_README.md](STAGE32_README.md) for the optional feature-graph candidate, independent testing, and rollback.
+
 # RotateUV Professional — Stage 3 seam-network development build
 
 **Current worker:** `RotateUV_AutoSeam 3.8.2-stage3`  

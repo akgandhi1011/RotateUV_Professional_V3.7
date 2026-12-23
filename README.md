@@ -1,90 +1,70 @@
-# RotateUV Professional V3.7.0 — GitHub source repository (corrected build package)
+# RotateUV Professional — Stage 3 seam-network development build
 
-**Status:** GitHub-ready Windows x64 source package from Claude V3.7 with corrections to build packaging, regression gate and experimental distortion analyzer. The seam-generation C++ source is unchanged.
+**Current worker:** `RotateUV_AutoSeam 3.8.2-stage3`  
+**Goal:** Seam placement that stays geometrically consistent as rounded-box fillet segments increase from 1 through 32.  
+**Compatibility:** Existing triangulated OBJ input, `RUVSEAM 1` seam output, existing Unfold UV MAXScript interface. No new runtime libraries.
 
-## What it does
+## What Stage 3 changes
 
-- **One Windows EXE:** `RotateUV_AutoSeam.exe` analyzes a *triangulated* OBJ and proposes geometry-edge seam cuts.
-- **One unchanged seam policy:** `PROFESSIONAL_MINIMAL_SEAMS` (structural seams, rotational forms, hard surfaces, fallback and V3.5 disk-topology repair).
-- **Native 3ds Max Unfold3D:** MAXScript calls `Unfold3DSolve()` / `Unfold3DOptimize()` for the actual UV solve. The C++ EXE **does not** perform UV flattening, packing or distortion rendering.
-- **Protocol unchanged:** `RUVSEAM 1` seam output with `COMPONENTS`, `FAILED_COMPONENTS`, `UNMATCHED_TRIANGLES`, `POLICY`, `SEAMS`, `SEAM` and `END` records.
-- Target environment: **3ds Max 2026/2027** (native Unfold3D requires 2022.2+).
+Unlike Stage 2 (diagnostics only), Stage 3 changes actual seam placement for high-confidence rounded boxes:
 
-The existing Generate → Preview → Apply → Unfold workflow is preserved. Apply rebuilds seams on clean UV mapping inside 3ds Max and should be used with Undo/backups for valuable assets.
+1. Identify six large planar cores, twelve fillet bands and eight corner patches using the Stage 2 connected-surface classifier.
+2. Use the intrinsic primary-face directions instead of world XYZ and independently selected edge-angle thresholds.
+3. Assign each triangle to one signed primary-surface region and propose region-boundary cut edges. The resulting seam graph follows twelve coherent transition paths connecting eight corner junctions, not every small fillet edge.
+4. Require six connected disk-topology charts, rejecting the candidate and retaining the old planner if this is not achieved.
+5. Preserve existing specialized primitive paths (cylinder, tube, sphere, torus, etc.) and the legacy curvature-relief pass for other objects. For accepted rounded boxes no extra relief slits are added.
 
-## Included improvements from V3.5 through V3.7
+This is a deliberately **narrow and testable milestone**, not an arbitrary-feature classifier, general global optimization solver, or a change to Max's native Unfold3D solver. Exact mesh-edge counts increase with tessellation; the **physical seam-network structure** remains the same. One-segment chamfers cannot represent an internal mid-fillet seam geometrically.
 
-1. The worker rejects malformed or dangerous OBJ input (invalid indices, nonfinite vertex/UV coordinates, repeated face indices, collinear/zero-area triangles) instead of dereferencing invalid mesh data.
-2. The version, GitHub Actions job and artifact name are consistently **V3.7.0**.
-3. Python test utilities use portable repository-relative paths.
-4. Automated regression checks test **nine procedural shapes** (seven baseline primitives, annulus and multi-part assembly); verify counts, topological disk charts, LSCM flip count, protocol, geometric-edge validity, determinism and invalid-input handling.
-5. The CI workflow **tests before publishing** its Windows artifact; users may opt in to committing production assets (do not do so in a public repository).
-6. The legacy Rotate UV MAXScript main tool is unchanged. The new distortion tool is a separate optional MAXScript. The MaxScript's UV logic, buttons and geometry processing remain unchanged.
+## Offline results (test fixtures, not Max)
 
-The **V3.5 disk-topology repair and seam layout are deliberately preserved**. Improvements in UV stretching, texel density, packing, pinning or integration into the main Unfold UV interface are **not** claimed for V3.7.
+| Rounded fillet segments | Before (Stage 2) charts | Stage 3 charts | Stage 3 seam edges | Stage 3 maximum LSCM stretch | Stage 3 flips |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 4 | 6 | 20 | 1.2916 | 0 |
+| 2 | 4 | 6 | 28 | 1.0694 | 0 |
+| 3 | 2 | 6 | 36 | 1.1601 | 0 |
+| 5 | 1 | 6 | 52 | 1.1480 | 0 |
+| 8 | 1 | 6 | 76 | 1.1579 | 0 |
+| 16 | 1 | 6 | 140 | 1.2008 | 0 |
+| 32 | 1 | 6 | 268 | 1.2671 | 0 |
 
-## What V3.7 adds
+All 56 generated rounded-box variants passed the six-disk-chart, connected-network, geometric-path and transform/triangulation invariance checks. The ten existing primitive regressions, Stage 2 recognition checks, malformed-OBJ tests, V3.8 cone regression and distortion math tests passed locally using GCC 14.2, NumPy 2.3.5 and SciPy 1.17.0. The **offline two-pin LSCM proxy does not reproduce 3ds Max Unfold3D**; native UV behavior still needs a separate in-app test.
 
-- `UnfoldUV_Distortion.ms`: separate experimental distortion report, worst-face selection and viewport preview; not wired into the main Unfold UV application. See `DISTORTION.md`.
-- GitHub Actions packages that script and its guide; tests the worker's protocol, 9 regression meshes, invalid OBJ rejection, and distortion math *before* uploading an artifact.
-- Corrected V3.7 regression version check. The worker's V3.7 seam logic is unchanged by this packaging fix.
-- UV collapse in offline distortion math is treated as very high distortion, not silently skipped; negative orientation is labelled as reversed, not necessarily overlap.
+## Build using GitHub Actions
 
-**Important:** The new distortion MAXScript still requires testing inside 3ds Max 2026/2027; its experimental viewport preview is not a prerequisite for using the C++ worker. Keep your old working EXE as backup.
+You can update an existing Stage 2 GitHub repository with **the changed-files-only ZIP**. The precise nine REPLACE and three ADD paths are listed in [STAGE3_README.md](STAGE3_README.md).
 
-## Build V3.7 Windows EXE using GitHub Actions
+- Workflow: `.github/workflows/build-windows.yml`
+- Action: **Build RotateUV Stage 3 (Resolution-Independent Seams)**
+- Artifact: **`RotateUV-Professional-Stage3-Windows`**
+- Expected version: `RotateUV_AutoSeam 3.8.2-stage3`
 
-1. Create an empty GitHub repository, or use a **new branch** in your current repo to keep V3.5 available.
-2. Extract this ZIP, then upload its **contents** to the repository root. The `.github/workflows/build-windows.yml` file must retain its directory path.
-3. Commit the changes.
-4. Open **Actions → Build RotateUV Professional V3.7 → Run workflow** (workflow dispatch).
-5. After a **successful** run, download the artifact **`RotateUV-Professional-V3.7-Windows`**.
-6. Extract it to obtain `RotateUV_AutoSeam.exe`, `.ms`, `.mcr` and `UnfoldUV_Distortion.ms`.
+The workflow checks out on **Linux**, stages only supported source files, transfers them as a clean artifact, and builds with MSVC on **Windows**. This prevents the previous Windows checkout failure caused by an invalid filename committed elsewhere in the GitHub repository. It runs 10 primitive quality gates, all 56 Stage 3 meshes, Stage 2 recognition, curvature relief and distortion checks **before** uploading the Windows executable.
 
-The GitHub Actions workflow uses **MSVC x64**, not MinGW. The repo does not contain a prebuilt EXE; your existing working EXE is not modified. The GitHub artifact includes `UnfoldUV_Distortion.ms` separately.
+## Install/test in 3ds Max
 
-## Install in 3ds Max
+Keep your current working EXE as a backup. After GitHub Actions succeeds and the resulting executable is approved for your environment, replace **only** `RotateUV_AutoSeam.exe` in the *actual folder used by Unfold UV*. No `.ms`, `.mse`, `.mcr`, icons, MZP or other 3ds Max files need changing. Restart Max; create comparable rounded boxes with chamfer segment counts 1, 2, 3, 5, 8, 16, 32; run **Auto Seam > Analyze > Preview > Apply** on copies.
 
-Keep together:
+For local A/B diagnostics:
 
-- `RotateUV_AutoSeam.exe`
-- `Rotate_UV_PRO_NATIVE_UNFOLD_V2.ms`
-- `Rotate_UV_PRO_NATIVE_UNFOLD_V2.mcr`
-
-The script also searches `<userScripts>\RotateUVAtlas\` and `<scripts>\RotateUVAtlas\` for the worker EXE. Put the `.mcr` in the user macros folder and the `.ms` somewhere on the script path, or run the `.ms` from **Scripting → Run Script** once. In **Customize User Interface**, the existing macro category remains `TEST` to avoid breaking previous toolbar configuration.
-
-**Do not replace the V3.5 worker in production until the GitHub-generated V3.7 EXE has been exercised in 3ds Max** on representative production models. This environment cannot run 3ds Max.
-
-## Command line and protocol
-
-```
+```text
 RotateUV_AutoSeam.exe --version
-RotateUV_AutoSeam.exe "path/to/triangulated mesh.obj" "path/to/cuts.seams"
-RotateUV_AutoSeam.exe "input.obj" "output.seams" --verbose
+RotateUV_AutoSeam.exe sample.obj new.seams --verbose --diagnose-surfaces
+RotateUV_AutoSeam.exe sample.obj old.seams --no-rounded-box-seams
 ```
 
-The EXE reads OBJ *triangles only*, and writes seam edges using 1-based OBJ vertex indices. For malformed geometry it prints a clear error and exits with a nonzero status; it will not write a seam file.
+On a recognized rounded box, verbose stderr should include `path=rounded-box-region-net`; in the same run the diagnostic output should classify it as `CLASS ROUNDED_BOX` with `PRIMARY_PLANES 6`, `FILLET_BANDS 12`, `CORNER_PATCHES 8`. The explicit `--no-rounded-box-seams` comparison flag gives the original Stage 2 planner without requiring a second worker.
 
-## Local testing (optional; Windows or Linux)
+## Contents and limitations
 
-Use Python 3.12+, `numpy` and `scipy` for the **offline test tools only**:
+| File | Role |
+|---|---|
+| `src/autoseam_worker.cpp` | Worker, Stage 3 dispatch and original primitive planners |
+| `src/surface_recognition.h` | Stage 2 coherent-region recognition with stable intrinsic axis ordering |
+| `src/rounded_box_seams.h` | New Stage 3 six-region seam-network planner and topology gate |
+| `tests/test_stage3_seams.py` | 56-mesh seam-network, transform, topology, geometry and LSCM quality regression |
+| `tests/rounded_box_stage2.py` | Expanded deterministic generator (round/rectangular, mirrored, rotated) |
+| `.github/workflows/build-windows.yml` | Linux-to-Windows source staging, MSVC compilation and gated artifact upload |
+| `STAGE3_README.md`, `VALIDATION.md` | GitHub replacement checklist and evidence |
 
-```
-python -m pip install numpy scipy
-python -I tests/fixtures.py
-python -I tests/run_regression.py "path/to/RotateUV_AutoSeam.exe"
-python -I tests/run_regression.py "path/to/RotateUV_AutoSeam.exe" --asset "path/to/private_tri.obj"
-python -I tests/sweep.py "path/to/v35_worker" "path/to/v36_worker"
-python -I tests/diagnose.py "path/to/mesh.obj" "path/to/seams.seams"
-```
-
-The custom OBJ path is **not stored or uploaded**. Do not commit production/customer models to a public repository. The synthetic fixtures are generated locally in `tests/fx/`, which is gitignored.
-
-## Limitations and next development priorities
-
-- The Python `evaluate.py` uses an **LSCM proxy**, not native Max Unfold3D. Its stretch numbers are **not the final 3ds Max UV quality**. A zero non-disk count means all charts satisfy the chosen disk-topology criterion on manifold meshes; it does not guarantee zero overlap, low distortion or ideal seams.
-- Disk topology is a conservative prerequisite for this workflow, **not a universal rule**: UV islands with holes can be valid in other workflows.
-- The current planner still has high LSCM stretch on the supplied production asset, and V3.7 does **not** fix it. See `VALIDATION.md` for measurements.
-- Next engine work should use measured before/after comparisons for curvature-aware cut placement and stretch reduction, without sacrificing the seven stable primitives or changing the seam protocol.
-
-See `CHANGES.md`, `VALIDATION.md`, `tests/README.md`, and historical `MAYA_PARITY.md` for context. Historical comparison documents contain hypotheses and should not be mistaken for features implemented in V3.7.
+**Known limits:** not tested interactively in 3ds Max; the GitHub MSVC build is for the user to execute; this stage intentionally does not cover every fillet topology, holes, irregular organic surfaces or high-confidence classification on arbitrary production meshes. The worker requires triangulated OBJ input. An internally generated development Linux executable is not a Windows EXE.

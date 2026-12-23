@@ -1,3 +1,43 @@
+## Stage 3 development build: 3.8.2-stage3 (2026-12-23)
+
+- **Actual seam-planning change:** Stage 2's recognized six-core rounded boxes now route to `ruvTryRoundedBoxSeams` in new `src/rounded_box_seams.h`, before the old axial/hard-surface/sphere planners. A candidate cuts along the six signed primary-normal region boundaries; topology gates require six connected disk charts. Other geometry retains old routing.
+- **Segment/pose consistency:** stable core-axis ordering by quantized region area + lowest mesh vertex identity, so numerical rotation noise does not alter geometry-related tie breaks on symmetric surfaces. Rounded-box routing covers N=1,2,3,5,8,16,32 and preserves edge-set equivalence under pose, scale, mirrored geometry, alternate triangulations and face-order changes on the tested fixtures.
+- **No redundant tiny seam fragments:** all accepted generated rounded-box seams form twelve physical transition curves joined at eight three-way corners (no dangling degree-one seam edges). Curvature-relief slits are skipped on this verified rounded-box path. Other geometry is unchanged.
+- **Rollback switch:** `--no-rounded-box-seams` selects exact Stage 2/V3.8 behavior, keeping the `RUVSEAM 1` protocol identical. `--diagnose-surfaces` and `--no-curvature-relief` remain supported.
+- **Local testing:** 56 generated rounded-box variants passed the Stage 3 network/topology/pose tests; 10 original primitive fixtures, all 35 Stage 2 diagnosis fixtures, invalid OBJ tests, V3.8 cone A/B and distortion math tests passed unchanged. Offline LSCM on N=32 rounded box: previous single chart ~181,873 maximum stretch/1022 flips; new six-chart layout ~1.267/zero flips. These are an offline proxy, **not** a 3ds Max Unfold3D benchmark.
+- Updated GitHub Linux staging + Windows MSVC build workflow to transfer the added seam header, run Stage 3 tests and gate the artifact `RotateUV-Professional-Stage3-Windows`. Windows build and live Max testing are still outstanding.
+
+## Stage 2 development build: 3.8.1-stage2 (2026-12-23)
+
+- Added `src/surface_recognition.h`: geometry/area-based primary plane recognition with fixed seed normal + plane distance constraints, intrinsic axes, connected fillet/corner region classification.
+- Added `--diagnose-surfaces` stderr-only report; `RUVSEAM 1` seam protocol and planner behaviour unchanged.
+- Added exact quarter-fillet N=1,2,3,5,8,16,32 welded rounded-box generator and rotation/scale/triangulation regression gate.
+- Updated GitHub Linux-to-Windows source staging to transfer the new header, run the recognition gate and label its artifact `RotateUV-Professional-Stage2-Windows`.
+- Gated 10 existing primitives and 35 rounded-box cases on Linux; **do not interpret this as solved seam placement**.
+
+# V3.8.0 — Curvature-relief seam optimization (2026-12-22)
+
+- **Real seam-planning change:** after V3.7's established geometry-specific
+  planning and disk-topology repair, detect concentrated **interior Gaussian
+  curvature** on the cut-mesh charts (angular defect). Where appropriate,
+  connect the singularity to an existing chart boundary via a short edge path.
+  A candidate is accepted only when it leaves one topological disk chart.
+- Geometry-specialized paths (cylinder/torus/sphere/lathe/hard-surface/etc.),
+  UV solver, `RUVSEAM 1` output and the main MAXScript are unchanged.
+- `--no-curvature-relief` provides exact V3.7 planning for A/B comparisons.
+- New conical-cap fixture: V3.7-equivalent = 0 seams and max LSCM stretch
+  2.0998; V3.8 = 2 seams and 1.0000, while chart count remains 1.
+- Earlier reference sample (triangulated privately with face-fan): V3.7-equivalent
+  532 seams / 41 charts / max LSCM 120.0561 / 66 flips; V3.8 572 seams /
+  41 charts / max LSCM 13.2864 / 4 flips. Zero non-disk charts in both.
+- All nine previous reference fixtures retain identical seams; the new tenth
+  fixture checks a genuine measurable improvement. C++ compiled with GCC,
+  offline Python regression passed. Windows MSVC and 3ds Max runtime testing
+  are still required.
+- Curvature is a proxy, not a direct Unfold3D evaluation; the small cutoff
+  (0.30 rad), path-length cap (16 edges) and disk gate are conservative
+  heuristics. Additional seams may be undesirable on some models.
+
 # V3.7 GitHub-ready packaging correction (2026-12-22)
 
 - **Seam engine unchanged:** `src/autoseam_worker.cpp` is byte-identical to the uploaded V3.7 source.

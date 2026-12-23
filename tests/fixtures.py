@@ -193,6 +193,25 @@ def annulus(inner=2.0, outer=5.0, n=24):
     return m
 
 
+def conical_cap(n=48):
+    """Developable open cone with an interior tip: disk topology alone is not enough.
+
+    Without a seam from the tip to the outer boundary the LSCM proxy stretches
+    the cone; exposing the angle-defect singularity produces a near-isometry.
+    Two rings force the relief path to have two edges (not a cosmetic twig).
+    """
+    m=Mesh()
+    apex=m.vert(0.0,0.0,4.0)
+    outer=ring(m,3.0,0.0,n)
+    inner=ring(m,1.5,2.0,n)
+    for i in range(n):
+        j=(i+1)%n
+        m.tri(apex,inner[i],inner[j])
+        m.tri(inner[i],outer[i],outer[j])
+        m.tri(inner[i],outer[j],inner[j])
+    return m
+
+
 def compound_asset():
     """Original procedural assembly, not a customer/reference production model."""
     m = Mesh()
@@ -217,6 +236,7 @@ FIXTURES = {
     "chamfer_box": chamfer_box,
     "annulus": annulus,
     "compound_asset": compound_asset,
+    "conical_cap": conical_cap,
 }
 
 if __name__ == "__main__":

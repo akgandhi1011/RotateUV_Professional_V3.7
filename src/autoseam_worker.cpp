@@ -19,12 +19,14 @@
 
 namespace fs = std::filesystem;
 
-#define RUV_AUTOSEAM_VERSION "3.7.0"
+#define RUV_AUTOSEAM_VERSION "3.8.2-stage3"
 // Build switch: repair every path, or only the unrecognized fallback.
 #ifndef RUV_DISK_REPAIR_ALL
 #define RUV_DISK_REPAIR_ALL 1
 #endif
 static bool g_verbose=false;
+static bool g_roundedBoxSeams=true; // --no-rounded-box-seams restores Stage-2 routing for A/B comparisons
+static bool g_curvatureRelief=true; // --no-curvature-relief reproduces V3.7 seam planning
 // Edges deliberately added as structural openings (slits, region connectors).
 // pruneTinyBranches must never remove these: eating a slit turns a closed shell
 // back into a non-disk chart, which is how the cylinder ended up with 1 cut edge.
@@ -175,6 +177,8 @@ static MeshTopo buildTopo(const ObjMesh&m){
     }
     if(edgeCount>0) t.avgEdge=edgeSum/edgeCount; return t;
 }
+
+#include "surface_recognition.h"
 
 struct Profile {
     // One production policy.  The UI no longer exposes seam-profile presets: the
@@ -1440,6 +1444,136 @@ static void enforceDiskRegions(const ObjMesh&m,const MeshTopo&t,const std::unord
     if(forced) diag("disk repair: forced spanning-tree net on "+std::to_string(forced)+" region(s)");
 }
 
+// V3.8: intrinsic-curvature relief slits (conservative post-process).
+//
+// A UV chart may be a topological disk yet still contain concentrated Gaussian
+// curvature (angle defect). No planar isometry can preserve all distances
+// around an interior cone singularity. We can expose a strong singularity to
+// the chart boundary with ONE short slit rather than slicing the whole region
+// into new islands. This is a geometrical *risk proxy*, not an LSCM solve:
+// it predicts a likely source of stretch and must be validated in 3ds Max.
+//
+// Gate: |2pi-sum(corner angles)| >= 0.30 rad at an INTERIOR chart vertex,
+// minimum 30 triangles, shortest path of 2..16 edges to chart boundary,
+// no crossings of existing seams. We accept the slit only if the exact cut-
+// mesh topology remains one disk, with no extra chart. One slit per chart.
+// Historical geometry-classification paths and every existing cut are untouched.
+static int relieveInteriorCurvature(const ObjMesh&m,const MeshTopo&t,
+                                   const std::unordered_set<int>&compFaces,
+                                   std::set<EdgeKey>&cuts)
+{
+    if(!g_curvatureRelief) return 0;
+    constexpr double minDefect=0.30; // 17.2 degrees; reject gentle smooth curvature
+    constexpr double TWO_PI=6.28318530717958647692;
+    const auto regions=faceRegionsAfterCuts(m,t,compFaces,cuts);
+    int accepted=0, addedEdges=0;
+    for(const auto&reg:regions){
+        if(reg.size()<30) continue;
+        std::unordered_set<int>rf(reg.begin(),reg.end());
+        std::set<EdgeKey>regionEdges;
+        std::map<int,double>angleSum;
+        for(int fi:reg){
+            const auto&f=m.faces[fi];
+            for(int k=0;k<3;k++){
+                const int v=f.c[k].v;
+                const Vec3 p=m.vertices[v-1];
+                const Vec3 a=m.vertices[f.c[(k+1)%3].v-1]-p;
+                const Vec3 b=m.vertices[f.c[(k+2)%3].v-1]-p;
+                const double al=len(a), bl=len(b);
+                if(al>1e-15&&bl>1e-15)
+                    angleSum[v]+=std::acos(clampd(dot(a,b)/(al*bl),-1.0,1.0));
+                regionEdges.insert(EdgeKey(v,f.c[(k+1)%3].v));
+            }
+        }
+        std::set<int>boundary;
+        for(const auto&e:regionEdges){
+            auto it=t.edges.find(e);
+            if(it==t.edges.end())continue;
+            int faceIn=0;
+            for(int fi:it->second.faces) if(rf.count(fi)) ++faceIn;
+            if(faceIn==1 || cuts.count(e) || it->second.openBoundary || faceIn>2){
+                boundary.insert(e.a);boundary.insert(e.b);
+            }
+        }
+        if(boundary.empty())continue;
+        // Highest intrinsic singularity first, deterministic vertex-id tie break.
+        std::vector<std::pair<double,int>>sources;
+        for(const auto&kv:angleSum){
+            if(boundary.count(kv.first)) continue;
+            double deficit=std::abs(TWO_PI-kv.second);
+            if(deficit>=minDefect) sources.push_back({deficit,kv.first});
+        }
+        if(sources.empty()) continue;
+        std::sort(sources.begin(),sources.end(),[](const auto&a,const auto&b){
+            if(std::abs(a.first-b.first)>1e-10) return a.first>b.first;
+            return a.second<b.second;
+        });
+        // Try at most five singularities. A source next to the border may only
+        // produce a cosmetic one-edge twig; skip it and look for a real slit.
+        int tried=0;
+        for(const auto&source:sources){
+            if(++tried>5) break;
+            const int start=source.second;
+            std::unordered_map<int,double>dist;
+            std::unordered_map<int,std::pair<int,EdgeKey>>parent;
+            using Q=std::pair<double,int>;
+            std::priority_queue<Q,std::vector<Q>,std::greater<Q>>pq;
+            pq.push({0.0,start});dist[start]=0.0;
+            int finish=0;
+            while(!pq.empty()){
+                auto [cd,v]=pq.top();pq.pop();
+                if(cd!=dist[v])continue;
+                if(boundary.count(v)){finish=v;break;}
+                for(const auto&e:t.vertexEdges[v]){
+                    if(!regionEdges.count(e)||cuts.count(e))continue;
+                    auto it=t.edges.find(e);
+                    if(it==t.edges.end()||it->second.openBoundary)continue;
+                    const int other=(e.a==v?e.b:e.a);
+                    // Prefer short, naturally creased paths over arbitrary cuts
+                    // across broad, smooth faces; minimum remains positive.
+                    const double sharp=clampd(it->second.dihedralDeg/90.0,0.0,1.0);
+                    const double w=it->second.length*(1.0-0.25*sharp);
+                    const double nd=cd+w;
+                    auto jt=dist.find(other);
+                    if(jt==dist.end()||nd<jt->second){
+                        dist[other]=nd;parent[other]={v,e};pq.push({nd,other});
+                    }
+                }
+            }
+            if(!finish) continue;
+            std::vector<EdgeKey>path;
+            int cur=finish;
+            while(cur!=start && path.size()<=16){
+                auto jt=parent.find(cur);
+                if(jt==parent.end())break;
+                path.push_back(jt->second.second);
+                cur=jt->second.first;
+            }
+            if(cur!=start||path.size()<2||path.size()>16)continue;
+            std::set<EdgeKey>trial=cuts;
+            trial.insert(path.begin(),path.end());
+            if(trial.size()!=cuts.size()+path.size()) continue;
+            // Do not silently convert a disk into a non-disk or create new islands.
+            const auto after=faceRegionsAfterCuts(m,t,rf,trial);
+            if(after.size()!=1||after[0].size()!=reg.size()) continue;
+            long long chi=0;int loops=0;
+            regionCutTopology(m,t,reg,trial,chi,loops);
+            if(chi!=1||loops!=1)continue;
+            cuts.swap(trial);
+            ++accepted;addedEdges+=(int)path.size();
+            diag("curvature-relief: faces="+std::to_string(reg.size())+
+                 " defect="+std::to_string(source.first)+
+                 " slitEdges="+std::to_string(path.size()));
+            break;
+        }
+    }
+    if(accepted)diag("curvature-relief: " + std::to_string(accepted) +
+                     " chart(s), "+std::to_string(addedEdges)+" extra cut edges");
+    return accepted;
+}
+
+#include "rounded_box_seams.h"
+
 static std::set<EdgeKey> planFeatureAware(const ObjMesh&m,const MeshTopo&t,const std::vector<int>&comp,const Profile&p){
     std::set<EdgeKey> structured;
     std::set<EdgeKey> protectedEdges;
@@ -1453,11 +1587,15 @@ static std::set<EdgeKey> planFeatureAware(const ObjMesh&m,const MeshTopo&t,const
     // are never required, so converted Editable Poly objects still receive the same treatment.
     bool matched=false;
     std::string path="legacy-feature-aware";
+    // Stage 3: only a strongly recognized six-core rounded box may take the
+    // segment-independent region path; all other primitives remain on the
+    // verified legacy routing.
+    if(g_roundedBoxSeams && (matched=ruvTryRoundedBoxSeams(m,t,comp,structured))) path="rounded-box-region-net";
     // No sharpFrac gate here: tryAxialStandardAssist already validates that it found
     // genuinely round, co-axial, well-separated stations. The old gate (sharpFrac>0.10)
     // rejected ordinary cylinders, whose cap creases are a small share of total edge
     // length, and pushed them into the patch-net path which under-cut them.
-    if((matched=tryAxialStandardAssist(m,t,comp,p,structured))) path="axial";
+    if(!matched && (matched=tryAxialStandardAssist(m,t,comp,p,structured))) path="axial";
     if(!matched && genusOne && (matched=tryTorusIdealAssist(m,t,comp,structured))) path="torus";
     if(!matched && (matched=trySmoothOpenRotationalAssist(m,t,comp,p,structured))) path="smooth-open-rotational";
     // Hard-surface recognition precedes the generic smooth genus-0 meridian so rounded
@@ -1473,6 +1611,7 @@ static std::set<EdgeKey> planFeatureAware(const ObjMesh&m,const MeshTopo&t,const
     std::unordered_set<int> cf(comp.begin(),comp.end());
     if(matched){
         if(RUV_DISK_REPAIR_ALL) enforceDiskRegions(m,t,cf,structured);
+        if(path!="rounded-box-region-net") relieveInteriorCurvature(m,t,cf,structured);
         for(auto it=structured.begin();it!=structured.end();){auto ei=t.edges.find(*it);if(ei!=t.edges.end()&&ei->second.openBoundary)it=structured.erase(it);else ++it;}
         g_protectedEdges=nullptr;
         return structured;
@@ -1481,6 +1620,7 @@ static std::set<EdgeKey> planFeatureAware(const ObjMesh&m,const MeshTopo&t,const
     // guarantee at all. Repair it here, where there is no verified layout to damage.
     auto legacy=planFeatureAwareLegacy(m,t,comp,p);
     enforceDiskRegions(m,t,cf,legacy);
+    relieveInteriorCurvature(m,t,cf,legacy);
     for(auto it=legacy.begin();it!=legacy.end();){auto ei=t.edges.find(*it);if(ei!=t.edges.end()&&ei->second.openBoundary)it=legacy.erase(it);else ++it;}
     g_protectedEdges=nullptr;
     return legacy;
@@ -1488,12 +1628,16 @@ static std::set<EdgeKey> planFeatureAware(const ObjMesh&m,const MeshTopo&t,const
 
 int main(int argc,char**argv){
     std::vector<std::string> positional;
+    bool diagnoseSurfaces=false;
     for(int i=1;i<argc;i++){
         const std::string a=argv[i];
         if(a=="--version"){
             std::cout<<"RotateUV_AutoSeam "<<RUV_AUTOSEAM_VERSION<<"\n";
             return 0;
         }
+        if(a=="--diagnose-surfaces"){ diagnoseSurfaces=true; continue; }
+        if(a=="--no-curvature-relief"){ g_curvatureRelief=false; continue; }
+        if(a=="--no-rounded-box-seams"){ g_roundedBoxSeams=false; continue; }
         if(a=="--verbose"){
             g_verbose=true;
             continue;
@@ -1502,7 +1646,7 @@ int main(int argc,char**argv){
     }
     if(positional.size()!=2){
         std::cerr<<"RotateUV Auto Seam V"<<RUV_AUTOSEAM_VERSION<<" - Professional Minimal Seams\n"
-                   "Usage: RotateUV_AutoSeam.exe input.obj output.seams [--verbose]\n";
+                   "Usage: RotateUV_AutoSeam.exe input.obj output.seams [--verbose] [--no-curvature-relief] [--no-rounded-box-seams] [--diagnose-surfaces]\n";
         return 2;
     }
 
@@ -1520,7 +1664,9 @@ int main(int argc,char**argv){
     MeshTopo topo=buildTopo(mesh);
     auto comps=faceComponents(mesh);
     std::set<EdgeKey>allCuts;
-    for(auto&c:comps){
+    for(size_t ci=0;ci<comps.size();++ci){
+        auto&c=comps[ci];
+        if(diagnoseSurfaces) ruvPrintSurfaceReport(ruvRecognizeSurfaces(mesh,topo,c),ci);
         auto s=planFeatureAware(mesh,topo,c,prof);
         allCuts.insert(s.begin(),s.end());
     }

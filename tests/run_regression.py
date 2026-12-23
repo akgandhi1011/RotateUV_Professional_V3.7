@@ -30,11 +30,12 @@ EXPECTED_SEAMS = {
     "chamfer_box": 7,
     "annulus": 1,
     "compound_asset": 96,
+    "conical_cap": 2,
 }
 EXPECTED_CHARTS = {
     "cube": 4, "cylinder": 3, "hollow_tube": 4,
     "torus": 1, "sphere": 1, "lathe": 6, "chamfer_box": 1,
-    "annulus": 1, "compound_asset": 9,
+    "annulus": 1, "compound_asset": 9, "conical_cap": 1,
 }
 
 
@@ -134,7 +135,7 @@ def main():
     if not worker.is_file():
         ap.error(f"Worker not found: {worker}")
     version = subprocess.run([str(worker), "--version"], capture_output=True, text=True, timeout=15)
-    if version.returncode or not re.fullmatch(r"RotateUV_AutoSeam 3\.7\.0\s*", version.stdout):
+    if version.returncode or not re.fullmatch(r"RotateUV_AutoSeam 3\.8\.2-stage3\s*", version.stdout):
         raise AssertionError(f"Bad worker version: {version.stdout!r} / {version.stderr!r}")
 
     with tempfile.TemporaryDirectory(prefix="ruv regression ") as td:
@@ -168,7 +169,7 @@ def main():
             print(f"PRIVATE ASSET: {obj.name}: {r}")
             if r["non_disk"]:
                 raise AssertionError(f"Private asset has {r['non_disk']} non-disk charts")
-    print("PASS: all V3.7 worker protocol, quality and input-safety regression checks")
+    print("PASS: all Stage 3 worker protocol, quality and input-safety regression checks")
     return 0
 
 

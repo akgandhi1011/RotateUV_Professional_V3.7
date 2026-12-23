@@ -1,4 +1,4 @@
-name: Build RotateUV Stage 3.1 (Tessellation and UV Mapping)
+name: Build RotateUV Stage 3.2 (Feature Graph A-B)
 
 on:
   workflow_dispatch:
@@ -7,6 +7,7 @@ on:
       - 'src/autoseam_worker.cpp'
       - 'src/surface_recognition.h'
       - 'src/rounded_box_seams.h'
+      - 'src/rounded_box_feature_net.h'
       - 'Rotate_UV_PRO_NATIVE_UNFOLD_V2.ms'
       - 'Rotate_UV_PRO_NATIVE_UNFOLD_V2.mcr'
       - 'UnfoldUV_Distortion.ms'
@@ -15,6 +16,7 @@ on:
       - 'STAGE2_README.md'
       - 'STAGE3_README.md'
       - 'STAGE31_README.md'
+      - 'STAGE32_README.md'
       - '.github/workflows/build-windows.yml'
       - 'tests/**'
 
@@ -27,7 +29,7 @@ jobs:
       - name: Checkout on Linux (accepts filenames Windows cannot create)
         uses: actions/checkout@v4
 
-      - name: Stage only the needed Stage3.1 source files
+      - name: Stage only the needed Stage3.2 source files
         shell: bash
         run: |
           set -euo pipefail
@@ -38,8 +40,10 @@ jobs:
           cp src/surface_recognition.h stage/src/
           test -f src/rounded_box_seams.h
           cp src/rounded_box_seams.h stage/src/
+          test -f src/rounded_box_feature_net.h
+          cp src/rounded_box_feature_net.h stage/src/
           cp -R tests/. stage/tests/
-          for f in Rotate_UV_PRO_NATIVE_UNFOLD_V2.ms Rotate_UV_PRO_NATIVE_UNFOLD_V2.mcr UnfoldUV_Distortion.ms DISTORTION.md README.md STAGE2_README.md STAGE3_README.md STAGE31_README.md CHANGES.md THIRD_PARTY_NOTICES.md; do
+          for f in Rotate_UV_PRO_NATIVE_UNFOLD_V2.ms Rotate_UV_PRO_NATIVE_UNFOLD_V2.mcr UnfoldUV_Distortion.ms DISTORTION.md README.md STAGE2_README.md STAGE3_README.md STAGE31_README.md STAGE32_README.md CHANGES.md THIRD_PARTY_NOTICES.md; do
             test -f "$f"
             cp "$f" stage/
           done
@@ -49,7 +53,7 @@ jobs:
       - name: Transfer clean sources to Windows job
         uses: actions/upload-artifact@v4
         with:
-          name: RotateUV-Stage31-source-staging
+          name: RotateUV-Stage32-source-staging
           path: stage/
           if-no-files-found: error
           retention-days: 1
@@ -64,7 +68,7 @@ jobs:
       - name: Download clean sources (no Windows Git checkout)
         uses: actions/download-artifact@v4
         with:
-          name: RotateUV-Stage31-source-staging
+          name: RotateUV-Stage32-source-staging
           path: .
 
       - name: Enable MSVC x64
@@ -76,17 +80,24 @@ jobs:
         shell: cmd
         run: if not exist dist mkdir dist
 
-      - name: Build Auto Seam worker
+      - name: Build Auto Seam baseline worker
         shell: cmd
         run: cl /nologo /O2 /DNDEBUG /std:c++17 /EHsc /MD src\autoseam_worker.cpp /Fe:dist\RotateUV_AutoSeam.exe
 
-      - name: Verify worker
+      - name: Build experimental feature graph candidate
+        shell: cmd
+        run: cl /nologo /O2 /DNDEBUG /DRUV_STAGE32_EXPERIMENTAL_DEFAULT /std:c++17 /EHsc /MD src\autoseam_worker.cpp /Fe:dist\RotateUV_AutoSeam_Stage32_Candidate.exe
+
+      - name: Verify workers
         shell: pwsh
         run: |
           $ver = & 'dist\RotateUV_AutoSeam.exe' --version
           if ($LASTEXITCODE -ne 0) { throw "Auto Seam --version failed" }
           Write-Host $ver
-          if ($ver -notmatch 'RotateUV_AutoSeam\s+3\.8\.3-stage3\.1') { throw "Unexpected Auto Seam version: $ver" }
+          $candidate = & 'dist\RotateUV_AutoSeam_Stage32_Candidate.exe' --version
+          if ($LASTEXITCODE -ne 0 -or $candidate -notmatch 'RotateUV_AutoSeam\s+3\.8\.4-stage3\.2-candidate') { throw "Unexpected candidate version: $candidate" }
+          Write-Host $candidate
+          if ($ver -notmatch 'RotateUV_AutoSeam\s+3\.8\.4-stage3\.2-baseline') { throw "Unexpected Auto Seam version: $ver" }
 
       - name: Copy runtime files
         shell: pwsh
@@ -99,6 +110,7 @@ jobs:
           Copy-Item STAGE2_README.md dist\STAGE2_README.md -Force
           Copy-Item STAGE3_README.md dist\STAGE3_README.md -Force
           Copy-Item STAGE31_README.md dist\STAGE31_README.md -Force
+          Copy-Item STAGE32_README.md dist\STAGE32_README.md -Force
           Copy-Item CHANGES.md dist\CHANGES.md -Force
           Copy-Item THIRD_PARTY_NOTICES.md dist\THIRD_PARTY_NOTICES.md -Force
 
@@ -148,6 +160,10 @@ jobs:
         shell: pwsh
         run: python -I tests/test_stage31_mapping_contract.py dist/RotateUV_AutoSeam.exe
 
+      - name: Stage 3.2 experimental whole-fillet feature graph A/B (80 cases)
+        shell: pwsh
+        run: python -I tests/test_stage32_feature_graph.py dist/RotateUV_AutoSeam.exe dist/RotateUV_AutoSeam_Stage32_Candidate.exe
+
       - name: Curvature relief benchmark (V3.8 versus V3.7-equivalent)
         shell: pwsh
         run: python -I tests/test_curvature_relief.py dist/RotateUV_AutoSeam.exe
@@ -182,6 +198,6 @@ jobs:
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: RotateUV-Professional-Stage31-Windows
+          name: RotateUV-Professional-Stage32-AB-Windows
           path: dist/*
           if-no-files-found: error

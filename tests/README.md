@@ -64,3 +64,9 @@ The **Stage 3** test validates 56 cases = seven exact quarter-fillet counts mult
 **Do not supply `--baseline-worker` to the historical `test_surface_recognition.py` when running the new Stage 3 worker.** That script's optional comparison specifically demands that the seam output remain unchanged, which Stage 3 now intentionally violates. The Stage 3 test replaces that comparison by checking the explicitly disabled path.
 
 No installed 3ds Max, proprietary UV solver or other Windows native setup is used by these Python tests; the stage-3 quality numbers are conservative offline diagnostics, not in-application guarantees.
+
+
+### Stage 3.1 mapping tests
+`python tests/test_stage31_mapping_contract.py <worker>` tests 10 procedural rounded boxes.
+`python tests/test_stage31_mapping_contract.py <worker> --obj-zip <private-OBJ-ZIP>` validates six private samples without committing them to the repository.
+An intentionally permuted UV vertex-index scenario verifies that a broken index relationship is detectable, not silently accepted as a complete seam network.

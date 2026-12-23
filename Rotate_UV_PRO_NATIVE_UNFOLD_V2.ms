@@ -1,4 +1,4 @@
-/*
+﻿/*
     Rotate UV
     Category : TEST
     Created by: akg_ai
@@ -81,6 +81,9 @@ fn RotateUV_Open =
         local seamAnalysisNode = undefined
         local seamAnalysisFaceCount = 0
         local seamTargetFaces = #{}
+        local seamMapGeomMatches = 0
+        local seamMapExpectedTVPairs = 0
+        local seamMapFoundTVPairs = 0
 
         ----------------------------------------------------------------------
         -- UI - extra compact Pro layout
@@ -2769,9 +2772,24 @@ Use Auto Seam: Generate -> Preview -> Apply, or define seams manually in Edit UV
             #(true, "", pairs, components, failedComponents, unmatchedTriangles)
         )
 
+        -- Stage 3.1: record complete correspondence, not just the number of UV edges.
+        -- The worker emits geometric vertex pairs. Unwrap UVW exposes the UV
+        -- face/TV-edge representation, which may contain duplicated UV vertices.
+        -- Never apply a truncated proposal as though it were a valid seam net.
+        fn seamMapCoverageOK geomPairs =
+        (
+            if geomPairs == undefined or geomPairs.count == 0 then false
+            else if seamMapGeomMatches < geomPairs.count then false
+            else if seamMapExpectedTVPairs == 0 then false
+            else (seamMapFoundTVPairs >= seamMapExpectedTVPairs)
+        )
+
         fn nativeAutoSeamMapGeomPairs geomPairs =
         (
             seamSuggestedUVEdges = #{}
+            seamMapGeomMatches = 0
+            seamMapExpectedTVPairs = 0
+            seamMapFoundTVPairs = 0
             if geomPairs == undefined or geomPairs.count < 1 then return 0
 
             local numFaces = 0
@@ -2780,6 +2798,7 @@ Use Auto Seam: Generate -> Preview -> Apply, or define seams manually in Edit UV
 
             local targetFaces = #{}
             local candidateTVPairs = #()
+            local matchedGeomPairs = #()
             for f = 1 to numFaces do
             (
                 targetFaces[f] = true
@@ -2802,6 +2821,7 @@ Use Auto Seam: Generate -> Preview -> Apply, or define seams manually in Edit UV
                             local ghi = if g1 < g2 then g2 else g1
                             if seamPairExists #(glo,ghi) geomPairs do
                             (
+                                seamAppendUniquePair #(glo,ghi) matchedGeomPairs
                                 try(tv1 = uv.getVertexIndexFromFace f k)catch(tv1 = 0)
                                 try(tv2 = uv.getVertexIndexFromFace f k2)catch(tv2 = 0)
                                 if tv1 > 0 and tv2 > 0 and tv1 != tv2 do
@@ -2815,6 +2835,8 @@ Use Auto Seam: Generate -> Preview -> Apply, or define seams manually in Edit UV
                     )
                 )
             )
+            seamMapGeomMatches = matchedGeomPairs.count
+            seamMapExpectedTVPairs = candidateTVPairs.count
 
             local allUVEdges = #{}
             try
@@ -2826,14 +2848,21 @@ Use Auto Seam: Generate -> Preview -> Apply, or define seams manually in Edit UV
             )
             catch(allUVEdges = #{})
 
+            local foundTVPairs = #()
             if not allUVEdges.isEmpty and candidateTVPairs.count > 0 do
             (
-                uv.setTVSubObjectMode 2
                 for eid in allUVEdges do
                 (
                     local edgeVerts = #()
                     try
                     (
+                        -- Important: the conversion can leave the modifier in
+                        -- vertex mode. Restore edge mode and clear old UV vertex
+                        -- selections before inspecting EACH edge. Without this,
+                        -- an edge can report >2 vertices and be silently skipped.
+                        uv.setTVSubObjectMode 1
+                        uv.selectVertices #{}
+                        uv.setTVSubObjectMode 2
                         uv.selectEdges #{eid}
                         uv.edgeToVertSelect()
                         edgeVerts = uv.getSelectedVertices() as array
@@ -2843,11 +2872,15 @@ Use Auto Seam: Generate -> Preview -> Apply, or define seams manually in Edit UV
                     (
                         local lo = if edgeVerts[1] < edgeVerts[2] then edgeVerts[1] else edgeVerts[2]
                         local hi = if edgeVerts[1] < edgeVerts[2] then edgeVerts[2] else edgeVerts[1]
-                        if seamPairExists #(lo,hi) candidateTVPairs do seamSuggestedUVEdges[eid] = true
+                        if seamPairExists #(lo,hi) candidateTVPairs do
+                        (
+                            seamSuggestedUVEdges[eid] = true
+                            seamAppendUniquePair #(lo,hi) foundTVPairs
+                        )
                     )
                 )
             )
-
+            seamMapFoundTVPairs = foundTVPairs.count
             seamTargetFaces = targetFaces
             seamSuggestedUVEdges.numberSet
         )
@@ -2915,13 +2948,27 @@ Use Auto Seam: Generate -> Preview -> Apply, or define seams manually in Edit UV
                                     local nFaces = 0
                                     try(nFaces = uv.numberPolygons())catch(nFaces = 0)
                                     seamAnalysisFaceCount = nFaces
-                                    seamAnalysisValid = true
-                                    result = true
+                                    seamAnalysisValid = (seamMapCoverageOK seamSuggestedGeomPairs)
+                                    result = seamAnalysisValid
 
-                                    local warn = ""
-                                    if parsed[5] > 0 do warn += " | " + parsed[5] as string + " component fail"
-                                    if parsed[6] > 0 do warn += " | " + parsed[6] as string + " unmatched tri"
-                                    setStatus ("AUTO SEAM: " + mappedCount as string + " Max edges | " + parsed[3].count as string + " structural cuts" + warn)
+                                    if seamAnalysisValid then
+                                    (
+                                        local warn = ""
+                                        if parsed[5] > 0 do warn += " | " + parsed[5] as string + " component fail"
+                                        if parsed[6] > 0 do warn += " | " + parsed[6] as string + " unmatched tri"
+                                        setStatus ("AUTO SEAM: " + mappedCount as string + " Max edges | " + parsed[3].count as string + " structural cuts" + warn)
+                                    )
+                                    else
+                                    (
+                                        local detail = "Worker proposed " + (seamSuggestedGeomPairs.count as string) + " geometric seam edges.\n" + \
+                                                       "Found in UV geometry: " + (seamMapGeomMatches as string) + ".\n" + \
+                                                       "UV edge pairs found: " + (seamMapFoundTVPairs as string) + " / " + (seamMapExpectedTVPairs as string) + ".\n\n" + \
+                                                       "An incomplete seam network was rejected to avoid broken or fragmented UV seams. " + \
+                                                       "Check modifier-stack topology / vertex numbering. Your previous seams were not replaced."
+                                        seamSuggestedUVEdges = #{}
+                                        setStatus "AUTO SEAM: mapping incomplete; no seams applied."
+                                        messageBox detail title:"Unfold UV - Stage 3.1 Mapping Check"
+                                    )
                                 )
                                 else
                                 (
@@ -3010,7 +3057,7 @@ Use Auto Seam: Generate -> Preview -> Apply, or define seams manually in Edit UV
                         -- Reset changes TV topology, so map the worker's GEOMETRY edge
                         -- pairs again against the fresh UV topology before applying.
                         appliedCount = nativeAutoSeamMapGeomPairs seamSuggestedGeomPairs
-                        if appliedCount < 1 then
+                        if (not (seamMapCoverageOK seamSuggestedGeomPairs)) or appliedCount < 1 then
                         (
                             ok = false
                         )

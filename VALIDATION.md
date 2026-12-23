@@ -118,3 +118,10 @@ The **private production asset remains badly distorted in the LSCM offline proxy
 - Curvature benchmark and distortion unit tests passed unchanged.
 - Stage 2 intentionally **does not yet repair the sphere-meridian misrouting**. It supplies stable geometric labels for Stage 3.
 - GitHub MSVC and actual Max application tests not run here.
+
+
+### Stage 3.1 validation scope
+- Added exact quarter-fillet counts 4, 6 and 10 to the procedural geometry gates (10 counts total).
+- Preserved primitive/negative-control regression requirements.
+- Added a topology-to-UV-edge contract check against synthetic fixtures; real user OBJ cases may be tested privately with `--obj-zip` and are NOT included in distribution.
+- MAXScript test code requires real 3ds Max runtime verification; no claims about Unfold3D or native UV edge selection until that is done.

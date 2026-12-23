@@ -103,3 +103,9 @@ bindings still need a run inside 3ds Max.
 - Native Max `Unfold3DSolve()` / `Unfold3DOptimize()` run after applying seams.
 - Consolidated seam presets into one Professional Minimal Seams policy.
 - Preserved protocol `RUVSEAM 1`.
+
+## Stage 3.1 — geometric corner continuity + UV edge mapping guard
+- Prevent tessellation-only corner-normal mask fragmentation from forcing a rounded box down the sphere-meridian path. The six-disk topology verification remains mandatory.
+- Added true 4/6/10-segment regression cases and a polygon-edge mapping-contract check.
+- In the *unencrypted test MAXScript*, isolate UV edge conversions and reject partial geometry-to-UV mapping rather than applying an incomplete seam network.
+- The EXE's `RUVSEAM 1` protocol remains unchanged. No original `.mse` is modified.

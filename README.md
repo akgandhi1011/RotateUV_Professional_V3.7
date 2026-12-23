@@ -68,3 +68,7 @@ On a recognized rounded box, verbose stderr should include `path=rounded-box-reg
 | `STAGE3_README.md`, `VALIDATION.md` | GitHub replacement checklist and evidence |
 
 **Known limits:** not tested interactively in 3ds Max; the GitHub MSVC build is for the user to execute; this stage intentionally does not cover every fillet topology, holes, irregular organic surfaces or high-confidence classification on arbitrary production meshes. The worker requires triangulated OBJ input. An internally generated development Linux executable is not a Windows EXE.
+
+
+### Stage 3.1 test build
+See `STAGE31_README.md` for the Stage 3.1 GitHub file update list, the separate single-file 3ds Max test script, and unverified integration limitations.

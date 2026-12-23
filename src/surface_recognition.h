@@ -190,9 +190,19 @@ static RUVSurfaceReport ruvRecognizeSurfaces(const ObjMesh &m, const MeshTopo &t
     out.cornerRegionComponents=countRegions(faceCorner);
     // A sparse mesh can have incomplete corner samples. Do not classify it
     // as high-confidence based only on topological genus or low sharpness.
+    // Stage 3.1: Do not require exactly eight face-connected *corner-normal*
+    // masks.  At certain tessellation counts (notably quarter-fillet N=4),
+    // curved corner faces alternate between corner and band normal classes.
+    // The same physical corner is split into several pieces by that strict
+    // mask even though the actual mesh patch is continuous.  Require all
+    // eight geometrically signed corner sectors and the twelve continuous
+    // fillet bands; then the downstream planner verifies six disk charts
+    // transactionally before accepting any proposed cut network.
+    // This removes a tessellation-sensitive binary topology condition rather
+    // than tuning the normal classification thresholds.
     out.roundedBox=(out.primaryPlanes==6 && out.filletBands==12 &&
                     out.cornerPatches==8 && out.filletRegionComponents==12 &&
-                    out.cornerRegionComponents==8 && out.primaryAreaFraction>0.27);
+                    out.cornerRegionComponents>=8 && out.primaryAreaFraction>0.27);
     out.chamferBox=(!out.roundedBox && out.primaryPlanes==6 &&
                     out.filletBands==12 && out.filletRegionComponents==12 &&
                     out.cornerPatches==0 && out.transitionFaces>0 &&

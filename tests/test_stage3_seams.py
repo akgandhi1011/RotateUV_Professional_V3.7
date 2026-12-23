@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stage 3 segment-independent seam NETWORK regression for rounded boxes.
 
-All 56 variants are checked for: the dedicated planning path, RUVSEAM 1
+All 80 variants are checked for: the dedicated planning path, RUVSEAM 1
 protocol, six disk charts, an unfragmented seam network, and pose/mesh
 invariance. Offline LSCM is checked on 12 base objects (7 cubes, 5 rectangular
 boxes). Geometric seam curves are compared in physical space, not by edge count.
@@ -29,7 +29,7 @@ from test_surface_recognition import check_closed_manifold, diagnostics
 from run_regression import check_protocol, grade
 from evaluate import read_obj, read_seams, build_charts, chart_local, chart_topology
 
-SEGMENTS=(1,2,3,5,8,16,32)
+SEGMENTS=(1,2,3,4,5,6,8,10,16,32)
 VARIANTS=(('base',{}), ('rotated',{'rotated':True}),
           ('alternate_tri',{'triangulation':1}), ('scale_0p1',{'scale':0.1}),
           ('scale_10',{'scale':10.0}), ('mirrored',{'mirrored':True}),
@@ -94,7 +94,7 @@ def main():
     worker=args.worker.resolve()
     if not worker.is_file():parser.error(f'worker not found: {worker}')
     ver=subprocess.run([str(worker),'--version'],capture_output=True,text=True,timeout=10)
-    if ver.returncode or ver.stdout.strip()!='RotateUV_AutoSeam 3.8.2-stage3':
+    if ver.returncode or ver.stdout.strip()!='RotateUV_AutoSeam 3.8.3-stage3.1':
         raise AssertionError(f'Wrong Stage 3 version: {ver.stdout.strip()}')
     baseline=args.baseline_worker.resolve() if args.baseline_worker else None
 
@@ -188,7 +188,7 @@ def main():
                 raise AssertionError('Stage-3 disabled path differs from Stage 2 baseline')
         print(f'AB N=32 Stage2={qold} Stage3={qnew}',flush=True)
 
-    print(f'PASS Stage 3: {len(results)} test meshes (7 segment counts x 8 variants); '
+    print(f'PASS Stage 3: {len(results)} test meshes (10 segment counts x 8 variants); '
           f'all 6-chart disk layouts, clean seam graphs, exact pose/triangulation invariance; '
           f'worker max {max(times):.3f}s',flush=True)
     return 0

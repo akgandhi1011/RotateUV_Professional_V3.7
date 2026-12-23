@@ -1,4 +1,4 @@
-name: Build RotateUV Stage 3 (Resolution-Independent Seams)
+name: Build RotateUV Stage 3.1 (Tessellation and UV Mapping)
 
 on:
   workflow_dispatch:
@@ -14,6 +14,7 @@ on:
       - 'README.md'
       - 'STAGE2_README.md'
       - 'STAGE3_README.md'
+      - 'STAGE31_README.md'
       - '.github/workflows/build-windows.yml'
       - 'tests/**'
 
@@ -26,7 +27,7 @@ jobs:
       - name: Checkout on Linux (accepts filenames Windows cannot create)
         uses: actions/checkout@v4
 
-      - name: Stage only the needed Stage3 source files
+      - name: Stage only the needed Stage3.1 source files
         shell: bash
         run: |
           set -euo pipefail
@@ -38,7 +39,7 @@ jobs:
           test -f src/rounded_box_seams.h
           cp src/rounded_box_seams.h stage/src/
           cp -R tests/. stage/tests/
-          for f in Rotate_UV_PRO_NATIVE_UNFOLD_V2.ms Rotate_UV_PRO_NATIVE_UNFOLD_V2.mcr UnfoldUV_Distortion.ms DISTORTION.md README.md STAGE2_README.md STAGE3_README.md CHANGES.md THIRD_PARTY_NOTICES.md; do
+          for f in Rotate_UV_PRO_NATIVE_UNFOLD_V2.ms Rotate_UV_PRO_NATIVE_UNFOLD_V2.mcr UnfoldUV_Distortion.ms DISTORTION.md README.md STAGE2_README.md STAGE3_README.md STAGE31_README.md CHANGES.md THIRD_PARTY_NOTICES.md; do
             test -f "$f"
             cp "$f" stage/
           done
@@ -48,7 +49,7 @@ jobs:
       - name: Transfer clean sources to Windows job
         uses: actions/upload-artifact@v4
         with:
-          name: RotateUV-Stage3-source-staging
+          name: RotateUV-Stage31-source-staging
           path: stage/
           if-no-files-found: error
           retention-days: 1
@@ -63,7 +64,7 @@ jobs:
       - name: Download clean sources (no Windows Git checkout)
         uses: actions/download-artifact@v4
         with:
-          name: RotateUV-Stage3-source-staging
+          name: RotateUV-Stage31-source-staging
           path: .
 
       - name: Enable MSVC x64
@@ -85,7 +86,7 @@ jobs:
           $ver = & 'dist\RotateUV_AutoSeam.exe' --version
           if ($LASTEXITCODE -ne 0) { throw "Auto Seam --version failed" }
           Write-Host $ver
-          if ($ver -notmatch 'RotateUV_AutoSeam\s+3\.8\.2-stage3') { throw "Unexpected Auto Seam version: $ver" }
+          if ($ver -notmatch 'RotateUV_AutoSeam\s+3\.8\.3-stage3\.1') { throw "Unexpected Auto Seam version: $ver" }
 
       - name: Copy runtime files
         shell: pwsh
@@ -97,6 +98,7 @@ jobs:
           Copy-Item README.md dist\README.md -Force
           Copy-Item STAGE2_README.md dist\STAGE2_README.md -Force
           Copy-Item STAGE3_README.md dist\STAGE3_README.md -Force
+          Copy-Item STAGE31_README.md dist\STAGE31_README.md -Force
           Copy-Item CHANGES.md dist\CHANGES.md -Force
           Copy-Item THIRD_PARTY_NOTICES.md dist\THIRD_PARTY_NOTICES.md -Force
 
@@ -134,13 +136,17 @@ jobs:
         shell: pwsh
         run: python -I tests/run_regression.py dist/RotateUV_AutoSeam.exe
 
-      - name: Stage 2 segment-independent surface recognition (35 cases)
+      - name: Stage 3.1 segment-independent surface recognition (50 cases)
         shell: pwsh
         run: python -I tests/test_surface_recognition.py dist/RotateUV_AutoSeam.exe
 
-      - name: Stage 3 rounded-box seam-network regression (56 cases, topology, spatial metrics, LSCM)
+      - name: Stage 3.1 rounded-box seam-network regression (80 cases, topology, spatial metrics, LSCM)
         shell: pwsh
         run: python -I tests/test_stage3_seams.py dist/RotateUV_AutoSeam.exe
+
+      - name: Stage 3.1 polygon-to-worker edge contract (including 4, 6 and 10 segments)
+        shell: pwsh
+        run: python -I tests/test_stage31_mapping_contract.py dist/RotateUV_AutoSeam.exe
 
       - name: Curvature relief benchmark (V3.8 versus V3.7-equivalent)
         shell: pwsh
@@ -176,6 +182,6 @@ jobs:
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: RotateUV-Professional-Stage3-Windows
+          name: RotateUV-Professional-Stage31-Windows
           path: dist/*
           if-no-files-found: error

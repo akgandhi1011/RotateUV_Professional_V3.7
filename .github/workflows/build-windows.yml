@@ -1,26 +1,70 @@
-name: Build RotateUV Professional V3.7
+name: Build RotateUV Stage 3 (Resolution-Independent Seams)
 
 on:
   workflow_dispatch:
   push:
     paths:
       - 'src/autoseam_worker.cpp'
+      - 'src/surface_recognition.h'
+      - 'src/rounded_box_seams.h'
       - 'Rotate_UV_PRO_NATIVE_UNFOLD_V2.ms'
       - 'Rotate_UV_PRO_NATIVE_UNFOLD_V2.mcr'
       - 'UnfoldUV_Distortion.ms'
       - 'DISTORTION.md'
       - 'README.md'
+      - 'STAGE2_README.md'
+      - 'STAGE3_README.md'
       - '.github/workflows/build-windows.yml'
       - 'tests/**'
 
 jobs:
+  prepare_source:
+    name: Stage sources on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout on Linux (accepts filenames Windows cannot create)
+        uses: actions/checkout@v4
+
+      - name: Stage only the needed Stage3 source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p stage/src stage/tests
+          test -f src/autoseam_worker.cpp
+          cp src/autoseam_worker.cpp stage/src/
+          test -f src/surface_recognition.h
+          cp src/surface_recognition.h stage/src/
+          test -f src/rounded_box_seams.h
+          cp src/rounded_box_seams.h stage/src/
+          cp -R tests/. stage/tests/
+          for f in Rotate_UV_PRO_NATIVE_UNFOLD_V2.ms Rotate_UV_PRO_NATIVE_UNFOLD_V2.mcr UnfoldUV_Distortion.ms DISTORTION.md README.md STAGE2_README.md STAGE3_README.md CHANGES.md THIRD_PARTY_NOTICES.md; do
+            test -f "$f"
+            cp "$f" stage/
+          done
+          test -f stage/tests/run_regression.py
+          echo "Source package staged successfully"
+
+      - name: Transfer clean sources to Windows job
+        uses: actions/upload-artifact@v4
+        with:
+          name: RotateUV-Stage3-source-staging
+          path: stage/
+          if-no-files-found: error
+          retention-days: 1
+
   build:
+    name: Compile and validate on Windows
+    needs: prepare_source
     runs-on: windows-latest
     timeout-minutes: 15
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Download clean sources (no Windows Git checkout)
+        uses: actions/download-artifact@v4
+        with:
+          name: RotateUV-Stage3-source-staging
+          path: .
 
       - name: Enable MSVC x64
         uses: ilammy/msvc-dev-cmd@v1
@@ -41,7 +85,7 @@ jobs:
           $ver = & 'dist\RotateUV_AutoSeam.exe' --version
           if ($LASTEXITCODE -ne 0) { throw "Auto Seam --version failed" }
           Write-Host $ver
-          if ($ver -notmatch 'RotateUV_AutoSeam\s+3\.7\.0') { throw "Unexpected Auto Seam version: $ver" }
+          if ($ver -notmatch 'RotateUV_AutoSeam\s+3\.8\.2-stage3') { throw "Unexpected Auto Seam version: $ver" }
 
       - name: Copy runtime files
         shell: pwsh
@@ -51,6 +95,8 @@ jobs:
           Copy-Item UnfoldUV_Distortion.ms dist\UnfoldUV_Distortion.ms -Force
           Copy-Item DISTORTION.md dist\DISTORTION.md -Force
           Copy-Item README.md dist\README.md -Force
+          Copy-Item STAGE2_README.md dist\STAGE2_README.md -Force
+          Copy-Item STAGE3_README.md dist\STAGE3_README.md -Force
           Copy-Item CHANGES.md dist\CHANGES.md -Force
           Copy-Item THIRD_PARTY_NOTICES.md dist\THIRD_PARTY_NOTICES.md -Force
 
@@ -84,9 +130,21 @@ jobs:
           }
           if ($fail) { throw "Seam-quality regression failed" }
 
-      - name: Full worker regression (9 fixtures, protocol, determinism and invalid OBJ)
+      - name: Full worker regression (10 fixtures, protocol, determinism and invalid OBJ)
         shell: pwsh
         run: python -I tests/run_regression.py dist/RotateUV_AutoSeam.exe
+
+      - name: Stage 2 segment-independent surface recognition (35 cases)
+        shell: pwsh
+        run: python -I tests/test_surface_recognition.py dist/RotateUV_AutoSeam.exe
+
+      - name: Stage 3 rounded-box seam-network regression (56 cases, topology, spatial metrics, LSCM)
+        shell: pwsh
+        run: python -I tests/test_stage3_seams.py dist/RotateUV_AutoSeam.exe
+
+      - name: Curvature relief benchmark (V3.8 versus V3.7-equivalent)
+        shell: pwsh
+        run: python -I tests/test_curvature_relief.py dist/RotateUV_AutoSeam.exe
 
       - name: Distortion evaluator regression (collapse and mirrored UVs)
         shell: pwsh
@@ -97,7 +155,7 @@ jobs:
         run: |
           $assets = Get-ChildItem -Path tests/assets -Filter *.obj -ErrorAction SilentlyContinue
           if (-not $assets) {
-            Write-Host "::warning title=No production asset::Only the procedural fixtures were gated. The defect fixed in V3.7 was invisible to primitives - commit a real mesh to tests/assets/ so this gate has teeth. See tests/assets/README.md."
+            Write-Host "::warning title=No production asset::Only the procedural fixtures were gated. The procedural cone checks curvature relief but does not cover real production topology. Commit a suitable non-proprietary mesh to tests/assets/ for stronger coverage. See tests/assets/README.md."
             exit 0
           }
           $fail = 0
@@ -118,6 +176,6 @@ jobs:
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: RotateUV-Professional-V3.7-Windows
+          name: RotateUV-Professional-Stage3-Windows
           path: dist/*
           if-no-files-found: error
